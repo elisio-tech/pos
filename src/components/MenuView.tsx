@@ -295,7 +295,7 @@ export function MenuView({
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 pb-16 lg:pb-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4 pb-16 lg:pb-4">
             {filteredItems.map((item) => {
               const inCartQty = cartQtyByProduct[item.id] || 0;
               const displayQty = inCartQty > 0 ? inCartQty : stagedQty[item.id] ?? 0;
@@ -386,52 +386,54 @@ export function MenuView({
                       </p>
                     )}
 
-                    <div className="mt-3 pt-2.5 border-t border-[#F2F2F2] dark:border-[#2C2E35] flex items-center gap-2">
-                      <div
-                        className="inline-flex items-center h-8 rounded-lg border border-[#EAEAEA] dark:border-[#34373F] bg-[#FAFAFA] dark:bg-[#272A31] shrink-0"
-                        aria-label={`Quantidade para ${item.name}`}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => handleStageChange(item, -1)}
-                          disabled={outOfStock || displayQty === 0}
-                          aria-label={`Diminuir quantidade de ${item.name}`}
-                          className="w-7 h-full inline-flex items-center justify-center text-[#525252] dark:text-[#D4D4D8] hover:bg-black/[0.05] dark:hover:bg-white/[0.06] rounded-l-lg disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                    <div className="mt-auto pt-3">
+                      <div className="pt-2.5 border-t border-[#F2F2F2] dark:border-[#2C2E35] flex flex-wrap items-center gap-2">
+                        <div
+                          className="inline-flex items-center justify-between h-8.5 rounded-lg border border-[#EAEAEA] dark:border-[#34373F] bg-[#FAFAFA] dark:bg-[#272A31] shrink-0"
+                          aria-label={`Quantidade para ${item.name}`}
                         >
-                          <Minus className="w-3.5 h-3.5" />
-                        </button>
-                        <span className="min-w-[20px] text-center text-[12.5px] font-semibold tabular-nums text-[#171717] dark:text-white">
-                          {displayQty}
-                        </span>
+                          <button
+                            type="button"
+                            onClick={() => handleStageChange(item, -1)}
+                            disabled={outOfStock || displayQty === 0}
+                            aria-label={`Diminuir quantidade de ${item.name}`}
+                            className="w-7.5 h-full inline-flex items-center justify-center text-[#525252] dark:text-[#D4D4D8] hover:bg-black/[0.05] dark:hover:bg-white/[0.06] rounded-l-lg disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                          >
+                            <Minus className="w-3.5 h-3.5" />
+                          </button>
+                          <span className="min-w-[22px] text-center text-[12.5px] font-semibold tabular-nums text-[#171717] dark:text-white">
+                            {displayQty}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleStageChange(item, 1)}
+                            disabled={outOfStock}
+                            aria-label={`Aumentar quantidade de ${item.name}`}
+                            className="w-7.5 h-full inline-flex items-center justify-center text-[#525252] dark:text-[#D4D4D8] hover:bg-black/[0.05] dark:hover:bg-white/[0.06] rounded-r-lg disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
                         <button
                           type="button"
-                          onClick={() => handleStageChange(item, 1)}
+                          onClick={() => handleAddClick(item)}
                           disabled={outOfStock}
-                          aria-label={`Aumentar quantidade de ${item.name}`}
-                          className="w-7 h-full inline-flex items-center justify-center text-[#525252] dark:text-[#D4D4D8] hover:bg-black/[0.05] dark:hover:bg-white/[0.06] rounded-r-lg disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                          className={`flex-1 min-w-[96px] h-8.5 px-3 rounded-lg text-[12.5px] font-semibold inline-flex items-center justify-center transition-all whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                            isJustAdded
+                              ? 'bg-emerald-600 text-white border border-emerald-600'
+                              : inCartQty > 0
+                                ? 'bg-[#FFF4ED] dark:bg-[#F96B28]/15 text-[#C2410C] dark:text-[#FB8B47] border border-[#FECBA8] dark:border-[#F96B28]/35 hover:bg-[#FFE6D5] dark:hover:bg-[#F96B28]/25'
+                                : 'bg-[#F5F5F5] dark:bg-[#2A2D35] text-[#171717] dark:text-white border border-[#E7E7E7] dark:border-[#393C46] hover:bg-[#171717] hover:text-white hover:border-[#171717] dark:hover:bg-white dark:hover:text-[#171717]'
+                          }`}
                         >
-                          <Plus className="w-3.5 h-3.5" />
+                          {isJustAdded
+                            ? 'Adicionado'
+                            : inCartQty > 0
+                              ? 'Mais +1'
+                              : 'Adicionar'}
                         </button>
                       </div>
-
-                      <button
-                        type="button"
-                        onClick={() => handleAddClick(item)}
-                        disabled={outOfStock}
-                        className={`flex-1 h-8 px-2.5 rounded-lg text-[12.5px] font-semibold transition-all whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
-                          isJustAdded
-                            ? 'bg-emerald-600 text-white border border-emerald-600'
-                            : inCartQty > 0
-                              ? 'bg-[#FFF4ED] dark:bg-[#F96B28]/15 text-[#C2410C] dark:text-[#FB8B47] border border-[#FECBA8] dark:border-[#F96B28]/35 hover:bg-[#FFE6D5] dark:hover:bg-[#F96B28]/25'
-                              : 'bg-[#F5F5F5] dark:bg-[#2A2D35] text-[#171717] dark:text-white border border-[#E7E7E7] dark:border-[#393C46] hover:bg-[#171717] hover:text-white hover:border-[#171717] dark:hover:bg-white dark:hover:text-[#171717]'
-                        }`}
-                      >
-                        {isJustAdded
-                          ? 'Adicionado'
-                          : inCartQty > 0
-                            ? 'Mais +1'
-                            : 'Adicionar'}
-                      </button>
                     </div>
                   </div>
                 </article>

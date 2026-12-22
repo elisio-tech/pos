@@ -97,6 +97,7 @@ export function DeliveryOrderModal({
         image: p.image,
         cylinderColor: p.cylinderColor,
         saleMode: p.saleMode,
+        unitCost: p.costPrice,
         unitPrice: p.price,
         quantity: qty,
         addOns: [],

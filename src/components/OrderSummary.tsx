@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   AlertCircle,
+  Banknote,
   Eye,
   EyeOff,
   Minus,
@@ -59,6 +60,18 @@ interface OrderSummaryProps {
 
 const COUNTER_OPTIONS = ['Balcão 01', 'Balcão 02', 'Drive-Thru'];
 const PICKUP_OPTIONS = ['Agora (15 min)', 'Em 30 minutos', 'Em 1 hora', 'Final da tarde'];
+const QUICK_CASH_NOTES = [2000, 5000, 10000, 20000];
+
+function parseAmountInput(raw: string): number | null {
+  const cleaned = raw.trim().replace(/\s+/g, '');
+  if (!cleaned) return null;
+  const normalized = cleaned.includes(',')
+    ? cleaned.replace(/\./g, '').replace(',', '.')
+    : cleaned.replace(/\.(?=\d{3}(\D|$))/g, '');
+  const value = Number(normalized);
+  if (!Number.isFinite(value) || value < 0) return null;
+  return value;
+}
 
 export function OrderSummary({
   cartItems,
@@ -97,6 +110,17 @@ export function OrderSummary({
   const [promoError, setPromoError] = useState<string | null>(null);
   const [showPromoHints, setShowPromoHints] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [cashReceivedInput, setCashReceivedInput] = useState('');
+
+  const cylinderCount = cartItems.reduce(
+    (sum, item) => sum + (item.cylinderColor ? item.quantity : 0),
+    0
+  );
+  const parsedCashReceived = parseAmountInput(cashReceivedInput);
+  const changeDue =
+    paymentMethod === 'Dinheiro' && parsedCashReceived !== null
+      ? parsedCashReceived - totals.grandTotal
+      : null;
 
   const handleApplyPromo = (codeOverride?: string) => {
     const code = (codeOverride ?? promoInput).trim();
@@ -115,11 +139,24 @@ export function OrderSummary({
   };
 
   const handleSubmit = () => {
+    if (
+      paymentMethod === 'Dinheiro' &&
+      parsedCashReceived !== null &&
+      parsedCashReceived < totals.grandTotal
+    ) {
+      const missing = totals.grandTotal - parsedCashReceived;
+      setSubmitError(
+        `Valor em dinheiro insuficiente. Faltam ${formatMoney(missing, currencySymbol)}.`
+      );
+      return;
+    }
+
     const res = onPlaceOrder();
     if (!res.ok) {
       setSubmitError(res.error || 'Revise os dados do pedido.');
     } else {
       setSubmitError(null);
+      setCashReceivedInput('');
       onCloseMobile();
     }
   };
@@ -219,11 +256,14 @@ export function OrderSummary({
               <select
                 id="pos-payment-method"
                 value={paymentMethod}
-                onChange={(e) =>
-                  onPaymentMethodChange(
-                    e.target.value as 'Multicaixa' | 'Dinheiro' | 'Transferência'
-                  )
-                }
+                onChange={(e) => {
+                  const next = e.target.value as 'Multicaixa' | 'Dinheiro' | 'Transferência';
+                  onPaymentMethodChange(next);
+                  if (next !== 'Dinheiro') {
+                    setCashReceivedInput('');
+                  }
+                  if (submitError) setSubmitError(null);
+                }}
                 className="w-full h-9.5 px-2.5 rounded-lg bg-white dark:bg-[#23252B] border border-[#E5E5E5] dark:border-[#34373F] text-[13px] text-[#171717] dark:text-white focus:border-[#F96B28] cursor-pointer"
               >
                 <option value="Multicaixa">Multicaixa</option>
@@ -232,6 +272,117 @@ export function OrderSummary({
               </select>
             </div>
           </div>
+
+          {paymentMethod === 'Dinheiro' && (
+            <div className="rounded-xl border border-[#F96B28]/30 dark:border-[#F96B28]/35 bg-[#FFF7F2] dark:bg-[#271F1B] p-3 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-[12.5px] font-bold text-[#9A3412] dark:text-[#FDBA74]">
+                  <Banknote className="w-4 h-4 shrink-0" />
+                  <span>Troco em Dinheiro</span>
+                </div>
+                <span className="text-[11.5px] font-semibold tabular-nums text-[#7C2D12] dark:text-[#FED7AA]">
+                  {cylinderCount > 0
+                    ? `${cylinderCount} ${cylinderCount === 1 ? 'botija' : 'botijas'}`
+                    : `${totals.itemCount} ${totals.itemCount === 1 ? 'item' : 'itens'}`}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-[1fr_auto] gap-2 items-end">
+                <div>
+                  <label
+                    htmlFor="pos-cash-received"
+                    className="block text-[11px] font-semibold text-[#78716C] dark:text-[#D6D3D1] mb-1"
+                  >
+                    Valor entregue ({currencySymbol})
+                  </label>
+                  <input
+                    id="pos-cash-received"
+                    type="text"
+                    inputMode="decimal"
+                    value={cashReceivedInput}
+                    onChange={(e) => {
+                      setCashReceivedInput(e.target.value);
+                      if (submitError) setSubmitError(null);
+                    }}
+                    placeholder="Ex.: 5000"
+                    className="w-full h-9 px-3 rounded-lg bg-white dark:bg-[#1B1C20] border border-[#E7CFC2] dark:border-[#4A352A] text-[13.5px] font-semibold tabular-nums text-[#171717] dark:text-white placeholder:text-[#A8A29E] placeholder:font-normal focus:border-[#F96B28] transition-colors"
+                  />
+                </div>
+                <div className="text-right pb-1">
+                  <span className="block text-[10.5px] font-medium text-[#78716C] dark:text-[#A8A29E]">
+                    Total
+                  </span>
+                  <span className="text-[13.5px] font-bold tabular-nums text-[#171717] dark:text-white whitespace-nowrap">
+                    {formatMoney(totals.grandTotal, currencySymbol)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {totals.grandTotal > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCashReceivedInput(String(totals.grandTotal));
+                      if (submitError) setSubmitError(null);
+                    }}
+                    className={`h-7 px-2 rounded-md text-[11px] font-semibold tabular-nums border transition-colors cursor-pointer ${
+                      parsedCashReceived === totals.grandTotal
+                        ? 'bg-[#F96B28] border-[#F96B28] text-white'
+                        : 'bg-white dark:bg-[#1B1C20] border-[#E7CFC2] dark:border-[#4A352A] text-[#9A3412] dark:text-[#FDBA74] hover:border-[#F96B28]'
+                    }`}
+                  >
+                    Exato
+                  </button>
+                )}
+                {QUICK_CASH_NOTES.map((note) => (
+                  <button
+                    key={note}
+                    type="button"
+                    onClick={() => {
+                      setCashReceivedInput(String(note));
+                      if (submitError) setSubmitError(null);
+                    }}
+                    className={`h-7 px-2 rounded-md text-[11px] font-semibold tabular-nums border transition-colors cursor-pointer ${
+                      parsedCashReceived === note
+                        ? 'bg-[#F96B28] border-[#F96B28] text-white'
+                        : 'bg-white dark:bg-[#1B1C20] border-[#E7CFC2] dark:border-[#4A352A] text-[#44403C] dark:text-[#E7E5E4] hover:border-[#F96B28]'
+                    }`}
+                  >
+                    {note.toLocaleString('pt-AO')}
+                  </button>
+                ))}
+              </div>
+
+              {cartItems.length === 0 ? (
+                <p className="text-[11.5px] text-[#78716C] dark:text-[#A8A29E]">
+                  Adicione botijas para calcular o troco automaticamente.
+                </p>
+              ) : changeDue === null ? (
+                <p className="text-[11.5px] text-[#78716C] dark:text-[#A8A29E]">
+                  Digite a nota recebida ou escolha um valor acima para ver o troco.
+                </p>
+              ) : changeDue >= 0 ? (
+                <div className="flex items-center justify-between rounded-lg bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 px-3 py-2">
+                  <span className="text-[12px] font-semibold text-emerald-800 dark:text-emerald-300">
+                    Troco a devolver
+                  </span>
+                  <span className="text-[15px] font-bold tabular-nums text-emerald-700 dark:text-emerald-300">
+                    {formatMoney(changeDue, currencySymbol)}
+                  </span>
+                </div>
+              ) : (
+                <div className="flex items-center justify-between rounded-lg bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/30 px-3 py-2">
+                  <span className="text-[12px] font-semibold text-rose-800 dark:text-rose-300">
+                    Falta receber
+                  </span>
+                  <span className="text-[14.5px] font-bold tabular-nums text-rose-700 dark:text-rose-300">
+                    {formatMoney(Math.abs(changeDue), currencySymbol)}
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
 
           {orderType === 'Balcão' && (
             <div>
@@ -329,7 +480,10 @@ export function OrderSummary({
             {cartItems.length > 0 && (
               <button
                 type="button"
-                onClick={onClearCart}
+                onClick={() => {
+                  setCashReceivedInput('');
+                  onClearCart();
+                }}
                 className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#FEECEB] dark:bg-red-500/15 text-[#C6382E] dark:text-red-400 hover:bg-[#FCDAD8] dark:hover:bg-red-500/25 text-[12px] font-semibold transition-colors cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
@@ -485,42 +639,74 @@ export function OrderSummary({
               </span>
             </div>
           )}
-          <div className="flex items-center justify-between text-[#595959] dark:text-[#A1A1AA]">
-            <span className="flex items-center gap-1.5 min-w-0">
-              <span>Desconto</span>
-              {appliedPromo && (
-                <button
-                  type="button"
-                  onClick={onRemovePromo}
-                  title="Remover cupom"
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#C2410C] dark:text-[#FB8B47] hover:underline cursor-pointer"
-                >
-                  ({appliedPromo.code} ×)
-                </button>
-              )}
-            </span>
-            <span
-              className={`tabular-nums font-medium ${
-                totals.discount > 0
-                  ? 'text-emerald-600 dark:text-emerald-400'
-                  : 'text-[#262626] dark:text-[#E4E4E7]'
-              }`}
-            >
-              {totals.discount > 0 ? '-' : ''}
-              {formatMoney(totals.discount, currencySymbol)}
-            </span>
-          </div>
+          {(appliedPromo || totals.discount > 0) && (
+            <div className="flex items-center justify-between text-[#595959] dark:text-[#A1A1AA]">
+              <span className="flex items-center gap-1.5 min-w-0">
+                <span>Desconto</span>
+                {appliedPromo && (
+                  <button
+                    type="button"
+                    onClick={onRemovePromo}
+                    title="Remover cupom"
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#C2410C] dark:text-[#FB8B47] hover:underline cursor-pointer"
+                  >
+                    ({appliedPromo.code} ×)
+                  </button>
+                )}
+              </span>
+              <span
+                className={`tabular-nums font-medium ${
+                  totals.discount > 0
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-[#262626] dark:text-[#E4E4E7]'
+                }`}
+              >
+                {totals.discount > 0 ? '-' : ''}
+                {formatMoney(totals.discount, currencySymbol)}
+              </span>
+            </div>
+          )}
           <div className="pt-2 mt-1 border-t border-[#EFEFEF] dark:border-[#2C2E35] flex items-center justify-between">
-            <span className="text-[15px] font-bold text-[#171717] dark:text-white">
-              Total Geral
-            </span>
+            <div>
+              <span className="text-[15px] font-bold text-[#171717] dark:text-white block">
+                Total Geral
+              </span>
+              {totals.itemCount > 0 && (
+                <span className="text-[11px] font-medium text-[#737373] dark:text-[#A1A1AA] tabular-nums">
+                  {cylinderCount > 0
+                    ? `${cylinderCount} ${cylinderCount === 1 ? 'botija' : 'botijas'}${
+                        totals.itemCount > cylinderCount
+                          ? ` + ${totals.itemCount - cylinderCount} extra`
+                          : ''
+                      }`
+                    : `${totals.itemCount} ${totals.itemCount === 1 ? 'item' : 'itens'}`}
+                </span>
+              )}
+            </div>
             <span className="text-[17px] font-bold tabular-nums text-[#171717] dark:text-white">
               {formatMoney(totals.grandTotal, currencySymbol)}
             </span>
           </div>
+          {paymentMethod === 'Dinheiro' && changeDue !== null && cartItems.length > 0 && (
+            <div className="flex items-center justify-between text-[12.5px] pt-1">
+              <span className="text-[#595959] dark:text-[#A1A1AA]">
+                {changeDue >= 0 ? 'Troco' : 'Falta'}
+              </span>
+              <span
+                className={`tabular-nums font-bold ${
+                  changeDue >= 0
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-rose-600 dark:text-rose-400'
+                }`}
+              >
+                {formatMoney(Math.abs(changeDue), currencySymbol)}
+              </span>
+            </div>
+          )}
         </div>
 
-        <div className="space-y-1.5">
+        {/* Cupom oculto temporariamente */}
+        <div className="hidden space-y-1.5" aria-hidden="true">
           <div className="flex gap-2">
             <input
               type="text"
@@ -590,7 +776,13 @@ export function OrderSummary({
           disabled={cartItems.length === 0}
           className="sweetco-cta w-full h-11 rounded-lg text-white text-[14px] font-semibold tracking-[-0.01em] transition-all cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed disabled:shadow-none flex items-center justify-center gap-2"
         >
-          <span>Concluir Pedido</span>
+          <span>
+            {orderType === 'Retirada'
+              ? 'Fazer Reserva'
+              : orderType === 'Entrega'
+                ? 'Reservar Entrega'
+                : 'Concluir Pedido'}
+          </span>
           {cartItems.length > 0 && (
             <span className="tabular-nums opacity-95">
               · {formatMoney(totals.grandTotal, currencySymbol)}

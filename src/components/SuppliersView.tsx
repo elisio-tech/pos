@@ -187,7 +187,7 @@ export function SuppliersView({
             Fornecedores
           </h1>
           <p className="text-[13px] text-[#737373] dark:text-[#A1A1AA] mt-0.5">
-            Lista de distribuidores de botijas Laranja, Azul, Verde e acessórios de gás.
+            Lista de distribuidores de botijas e acessórios para reposição de stock.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -209,7 +209,6 @@ export function SuppliersView({
           </button>
         </div>
       </div>
-
       {/* KPIs */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="rounded-xl border border-[#EAEAEA] dark:border-[#2E3139] bg-white dark:bg-[#212328] p-4">

@@ -1,4 +1,4 @@
-import type { CartItem, PromoCode } from '../types/pos';
+import type { CartItem, ExpenseRecord, OrderRecord, ProductItem, PromoCode } from '../types/pos';
 
 export function formatMoney(amount: number, symbol = 'Kz'): string {
   const safe = Number.isFinite(amount) ? amount : 0;
@@ -97,3 +97,62 @@ export function downloadCsv(filename: string, rows: string[][]): void {
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
 }
+
+export interface FinancialSummary {
+  totalRevenue: number;
+  productRevenue: number;
+  deliveryFees: number;
+  totalDiscount: number;
+  totalCost: number;
+  grossProfit: number;
+  totalExpenses: number;
+  netProfit: number;
+  grossMarginPct: number;
+}
+
+export function computeFinancials(
+  orders: OrderRecord[],
+  products: ProductItem[],
+  expenses: ExpenseRecord[]
+): FinancialSummary {
+  const costMap: Record<string, number> = {};
+  for (const p of products) {
+    costMap[p.id] = p.costPrice ?? 0;
+  }
+
+  let totalRevenue = 0;
+  let productRevenue = 0;
+  let deliveryFees = 0;
+  let totalDiscount = 0;
+  let totalCost = 0;
+
+  for (const o of orders) {
+    totalRevenue += o.grandTotal;
+    deliveryFees += o.deliveryFee;
+    totalDiscount += o.discount;
+    productRevenue += Math.max(0, o.subtotal - o.discount);
+
+    for (const item of o.items) {
+      const unitCost = item.unitCost ?? costMap[item.productId] ?? 0;
+      totalCost += unitCost * item.quantity;
+    }
+  }
+
+  const grossProfit = roundMoney(totalRevenue - totalCost);
+  const totalExpenses = roundMoney(expenses.reduce((s, e) => s + e.amount, 0));
+  const netProfit = roundMoney(grossProfit - totalExpenses);
+  const grossMarginPct = totalRevenue > 0 ? (grossProfit / totalRevenue) * 100 : 0;
+
+  return {
+    totalRevenue: roundMoney(totalRevenue),
+    productRevenue: roundMoney(productRevenue),
+    deliveryFees: roundMoney(deliveryFees),
+    totalDiscount: roundMoney(totalDiscount),
+    totalCost: roundMoney(totalCost),
+    grossProfit,
+    totalExpenses,
+    netProfit,
+    grossMarginPct,
+  };
+}
+

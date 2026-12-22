@@ -1,15 +1,27 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Menu, ShoppingBag } from 'lucide-react';
+import toast, { Toaster } from 'react-hot-toast';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Info,
+  Menu,
+  RotateCcw,
+  ShoppingBag,
+  X,
+} from 'lucide-react';
 import type {
   AddOnOption,
   CartItem,
   CashLogEntry,
   CylinderColor,
   CylinderStock,
+  ExpenseCategory,
+  ExpenseRecord,
   NavSection,
   OrderRecord,
   OrderStatus,
   OrderType,
+  PaymentMethod,
   ProductCategory,
   ProductItem,
   PromoCode,
@@ -24,6 +36,7 @@ import {
   INITIAL_CART_ITEMS,
   INITIAL_CASH_LOG,
   INITIAL_CYLINDER_STOCK,
+  INITIAL_EXPENSES,
   INITIAL_ORDERS,
   INITIAL_PRODUCTS,
   INITIAL_PROMO_CODES,
@@ -41,6 +54,8 @@ import { ActiveTicketsView } from './components/ActiveTicketsView';
 import { StockControlView } from './components/StockControlView';
 import { ReconciliationView } from './components/ReconciliationView';
 import { SuppliersView } from './components/SuppliersView';
+import { ExpensesProfitView } from './components/ExpensesProfitView';
+import { LoginView } from './components/LoginView';
 import {
   DeliveryOrderModal,
   type CreateDeliveryOrderPayload,
@@ -54,9 +69,16 @@ import {
   SettingsView,
   ShiftCashLogView,
 } from './components/SecondaryViews';
-import { Toast, type ToastMessage } from './components/Toast';
 
-const STORAGE_KEY = 'sweetgas_pos_kz_v2';
+interface ToastPayload {
+  message: string;
+  variant?: 'success' | 'info' | 'warning';
+  actionLabel?: string;
+  onAction?: () => void;
+}
+
+const STORAGE_KEY = 'sweetgas_pos_kz_v3';
+const AUTH_KEY = 'sweetgas_auth_v1';
 
 interface PersistedState {
   products: ProductItem[];
@@ -64,6 +86,7 @@ interface PersistedState {
   movements: StockMovement[];
   orders: OrderRecord[];
   cashLog: CashLogEntry[];
+  expenses: ExpenseRecord[];
   reconciliations: ReconciliationRecord[];
   suppliers: SupplierRecord[];
   cartItems: CartItem[];
@@ -79,6 +102,7 @@ function loadState(): PersistedState {
     movements: INITIAL_STOCK_MOVEMENTS,
     orders: INITIAL_ORDERS,
     cashLog: INITIAL_CASH_LOG,
+    expenses: INITIAL_EXPENSES,
     reconciliations: INITIAL_RECONCILIATIONS,
     suppliers: INITIAL_SUPPLIERS,
     cartItems: INITIAL_CART_ITEMS,
@@ -100,6 +124,7 @@ function loadState(): PersistedState {
       movements: Array.isArray(parsed.movements) ? parsed.movements : defaults.movements,
       orders: Array.isArray(parsed.orders) ? parsed.orders : defaults.orders,
       cashLog: Array.isArray(parsed.cashLog) ? parsed.cashLog : defaults.cashLog,
+      expenses: Array.isArray(parsed.expenses) ? parsed.expenses : defaults.expenses,
       reconciliations: Array.isArray(parsed.reconciliations)
         ? parsed.reconciliations
         : defaults.reconciliations,
@@ -133,6 +158,7 @@ export default function App() {
   const [movements, setMovements] = useState<StockMovement[]>(initial.movements);
   const [orders, setOrders] = useState<OrderRecord[]>(initial.orders);
   const [cashLog, setCashLog] = useState<CashLogEntry[]>(initial.cashLog);
+  const [expenses, setExpenses] = useState<ExpenseRecord[]>(initial.expenses);
   const [reconciliations, setReconciliations] = useState<ReconciliationRecord[]>(
     initial.reconciliations
   );
@@ -141,6 +167,16 @@ export default function App() {
   const [settings, setSettings] = useState<StoreSettings>(initial.settings);
   const [darkMode, setDarkMode] = useState<boolean>(initial.darkMode);
   const [nextOrderSeq, setNextOrderSeq] = useState<number>(initial.nextOrderSeq);
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
+    try {
+      return (
+        localStorage.getItem(AUTH_KEY) === '1' ||
+        sessionStorage.getItem(AUTH_KEY) === '1'
+      );
+    } catch {
+      return false;
+    }
+  });
 
   const [activeSection, setActiveSection] = useState<NavSection>('orders');
   const [ordersTab, setOrdersTab] = useState<'catalog' | 'tickets'>('catalog');
@@ -165,16 +201,73 @@ export default function App() {
   const [customizingProduct, setCustomizingProduct] = useState<ProductItem | null>(null);
   const [editingCartItem, setEditingCartItem] = useState<CartItem | null>(null);
   const [receiptOrder, setReceiptOrder] = useState<OrderRecord | null>(null);
-  const [toast, setToast] = useState<ToastMessage | null>(null);
-  const toastTimerRef = useRef<number | null>(null);
 
-  const showToast = useCallback((next: Omit<ToastMessage, 'id'>) => {
-    const id = `toast-${Date.now()}`;
-    setToast({ ...next, id });
-    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => {
-      setToast((curr) => (curr?.id === id ? null : curr));
-    }, 4000);
+  const showToast = useCallback((next: ToastPayload) => {
+    const Icon =
+      next.variant === 'warning'
+        ? AlertCircle
+        : next.variant === 'info'
+          ? Info
+          : CheckCircle2;
+
+    const iconColor =
+      next.variant === 'warning'
+        ? 'text-amber-500'
+        : next.variant === 'info'
+          ? 'text-sky-500'
+          : 'text-emerald-500';
+
+    if (next.actionLabel && next.onAction) {
+      toast.custom(
+        (t) => (
+          <div
+            role="status"
+            aria-live="polite"
+            className={`flex items-center gap-3 rounded-xl bg-[#18181B] dark:bg-[#F4F4F5] text-white dark:text-[#18181B] px-4 py-3 shadow-xl border border-white/10 dark:border-black/10 max-w-md w-full transition-all duration-200 ${
+              t.visible ? 'opacity-100 translate-y-0 scale-100' : 'opacity-0 translate-y-2 scale-95'
+            }`}
+          >
+            <Icon className={`w-4 h-4 shrink-0 ${iconColor}`} />
+            <p className="text-[13.5px] font-medium flex-1 leading-snug">{next.message}</p>
+            <button
+              type="button"
+              onClick={() => {
+                next.onAction?.();
+                toast.dismiss(t.id);
+              }}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#FB8B47] dark:text-[#EA5512] hover:underline whitespace-nowrap shrink-0 px-2 py-1 rounded-md hover:bg-white/10 dark:hover:bg-black/5 transition-colors cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              {next.actionLabel}
+            </button>
+            <button
+              type="button"
+              onClick={() => toast.dismiss(t.id)}
+              aria-label="Fechar notificação"
+              className="text-white/60 dark:text-black/50 hover:text-white dark:hover:text-black p-1 rounded-md transition-colors cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        ),
+        { duration: 4500 }
+      );
+      return;
+    }
+
+    if (next.variant === 'warning') {
+      toast(next.message, {
+        icon: <AlertCircle className="w-4 h-4 text-amber-500 shrink-0" />,
+        duration: 4200,
+      });
+    } else if (next.variant === 'info') {
+      toast(next.message, {
+        icon: <Info className="w-4 h-4 text-sky-500 shrink-0" />,
+        duration: 3800,
+      });
+    } else {
+      toast.success(next.message, { duration: 3600 });
+    }
   }, []);
 
   useEffect(() => {
@@ -189,6 +282,7 @@ export default function App() {
         movements,
         orders,
         cashLog,
+        expenses,
         reconciliations,
         suppliers,
         cartItems,
@@ -206,6 +300,7 @@ export default function App() {
     movements,
     orders,
     cashLog,
+    expenses,
     reconciliations,
     suppliers,
     cartItems,
@@ -304,6 +399,7 @@ export default function App() {
           image: product.image,
           cylinderColor: product.cylinderColor,
           saleMode: product.saleMode,
+          unitCost: product.costPrice,
           unitPrice: product.price,
           quantity: qty,
           addOns: [],
@@ -403,6 +499,7 @@ export default function App() {
             image: product.image,
             cylinderColor: product.cylinderColor,
             saleMode: product.saleMode,
+            unitCost: product.costPrice,
             unitPrice: product.price,
             quantity,
             addOns,
@@ -542,7 +639,7 @@ export default function App() {
       paymentMethod,
     };
 
-    // Atualizar stock real de cheias e vazias
+    // Atualizar stock real de cheias e vazias (quando for troca/recarga)
     const newMovements: StockMovement[] = [];
     const deltaByColor: Record<CylinderColor, { full: number; empty: number }> = {
       laranja: { full: 0, empty: 0 },
@@ -557,6 +654,7 @@ export default function App() {
       if (isSwap) {
         deltaByColor[item.cylinderColor].empty += item.quantity;
       }
+
       newMovements.push({
         id: `mv-${Date.now()}-${item.cartItemId}`,
         timestamp: clock,
@@ -608,6 +706,15 @@ export default function App() {
     setDeliveryAddress('');
     setAppliedPromo(null);
     setReceiptOrder(newOrder);
+    showToast({
+      variant: 'success',
+      message:
+        orderType === 'Retirada'
+          ? `Reserva #${orderNumber} feita com sucesso!`
+          : orderType === 'Entrega'
+            ? `Reserva de entrega #${orderNumber} feita com sucesso!`
+            : `Pedido #${orderNumber} concluído com sucesso!`,
+    });
     return { ok: true };
   };
 
@@ -723,6 +830,60 @@ export default function App() {
         })
       );
     }
+  };
+
+  const handleUpdateProductCostPrice = (id: string, costPrice: number) => {
+    setProducts((prev) => prev.map((p) => (p.id === id ? { ...p, costPrice } : p)));
+    const target = products.find((p) => p.id === id);
+    if (target?.cylinderColor) {
+      setCylinderStock((prev) =>
+        prev.map((c) => {
+          if (c.color !== target.cylinderColor) return c;
+          return target.saleMode === 'Recarga (Troca)'
+            ? { ...c, refillCost: costPrice }
+            : { ...c, newCost: costPrice };
+        })
+      );
+    }
+  };
+
+  const handleAddExpense = (payload: {
+    category: ExpenseCategory;
+    description: string;
+    amount: number;
+    paymentMethod: PaymentMethod;
+  }) => {
+    const clock = nowClock();
+    const record: ExpenseRecord = {
+      id: `exp-${Date.now()}`,
+      dateLabel: new Date().toLocaleDateString('pt-BR'),
+      createdAt: new Date().toISOString(),
+      category: payload.category,
+      description: payload.description,
+      amount: payload.amount,
+      paymentMethod: payload.paymentMethod,
+      operator: settings.managerName,
+    };
+    setExpenses((prev) => [record, ...prev]);
+
+    if (payload.paymentMethod === 'Dinheiro') {
+      setCashLog((prev) => [
+        {
+          id: `cl-${Date.now()}`,
+          timestamp: clock,
+          type: 'Sangria',
+          description: `Despesa: ${payload.description}`,
+          amount: -Math.abs(payload.amount),
+          operator: settings.managerName,
+        },
+        ...prev,
+      ]);
+    }
+
+    showToast({
+      variant: 'success',
+      message: `Despesa de ${formatMoney(payload.amount, settings.currencySymbol)} registada.`,
+    });
   };
 
   const handleAdvanceOrderStatus = (orderId: string, nextStatus: OrderStatus) => {
@@ -868,6 +1029,7 @@ export default function App() {
     setMovements(INITIAL_STOCK_MOVEMENTS);
     setOrders(INITIAL_ORDERS);
     setCashLog(INITIAL_CASH_LOG);
+    setExpenses(INITIAL_EXPENSES);
     setReconciliations(INITIAL_RECONCILIATIONS);
     setSuppliers(INITIAL_SUPPLIERS);
     setCartItems(INITIAL_CART_ITEMS);
@@ -877,6 +1039,97 @@ export default function App() {
     localStorage.removeItem(STORAGE_KEY);
     showToast({ variant: 'success', message: 'Dados iniciais restaurados.' });
   };
+
+  const handleLoginSuccess = ({
+    name,
+    email,
+    remember,
+  }: {
+    name: string;
+    email: string;
+    remember: boolean;
+  }) => {
+    setSettings((prev) => ({
+      ...prev,
+      managerName: name,
+      managerEmail: email,
+    }));
+    try {
+      if (remember) {
+        localStorage.setItem(AUTH_KEY, '1');
+        sessionStorage.removeItem(AUTH_KEY);
+      } else {
+        sessionStorage.setItem(AUTH_KEY, '1');
+        localStorage.removeItem(AUTH_KEY);
+      }
+    } catch {
+      // Ignora erro de cota
+    }
+    setIsAuthenticated(true);
+    showToast({ variant: 'success', message: `Bem-vindo, ${name}!` });
+  };
+
+  const handleLogout = () => {
+    try {
+      localStorage.removeItem(AUTH_KEY);
+      sessionStorage.removeItem(AUTH_KEY);
+    } catch {
+      // Ignora erro de armazenamento
+    }
+    setIsAuthenticated(false);
+    setMobileNavOpen(false);
+    setMobileCartOpen(false);
+    showToast({ variant: 'info', message: 'Sessão terminada.' });
+  };
+
+  const toasterElement = (
+    <Toaster
+      position="bottom-center"
+      gutter={10}
+      toastOptions={{
+        duration: 3800,
+        style: {
+          background: darkMode ? '#F4F4F5' : '#18181B',
+          color: darkMode ? '#18181B' : '#FFFFFF',
+          borderRadius: '12px',
+          padding: '10px 14px',
+          fontSize: '13.5px',
+          fontWeight: 500,
+          boxShadow: '0 10px 28px rgba(0, 0, 0, 0.22)',
+          maxWidth: '440px',
+        },
+        success: {
+          iconTheme: {
+            primary: '#10B981',
+            secondary: '#FFFFFF',
+          },
+        },
+        error: {
+          iconTheme: {
+            primary: '#EF4444',
+            secondary: '#FFFFFF',
+          },
+        },
+      }}
+    />
+  );
+
+  if (!isAuthenticated) {
+    return (
+      <>
+        <LoginView
+          settings={settings}
+          orders={orders}
+          products={products}
+          expenses={expenses}
+          cylinderStock={cylinderStock}
+          onLoginSuccess={handleLoginSuccess}
+          onNotify={(message, variant = 'info') => showToast({ message, variant })}
+        />
+        {toasterElement}
+      </>
+    );
+  }
 
   return (
     <div className="h-screen w-screen overflow-hidden flex flex-col lg:flex-row bg-[#F7F7F7] dark:bg-[#111214] text-[#171717] dark:text-[#F4F4F5]">
@@ -918,6 +1171,7 @@ export default function App() {
         activeOrdersCount={activeOrdersCount}
         lowStockCount={lowStockCount}
         settings={settings}
+        onLogout={handleLogout}
       />
 
       <main className="flex-1 min-w-0 min-h-0 flex flex-col bg-white dark:bg-[#1B1C20]">
@@ -1048,9 +1302,26 @@ export default function App() {
           />
         )}
 
+        {activeSection === 'expenses' && (
+          <ExpensesProfitView
+            orders={orders}
+            products={products}
+            expenses={expenses}
+            currencySymbol={settings.currencySymbol}
+            onAddExpense={handleAddExpense}
+            onDeleteExpense={(id) => {
+              setExpenses((prev) => prev.filter((e) => e.id !== id));
+              showToast({ variant: 'info', message: 'Despesa removida.' });
+            }}
+            onGoToPrices={() => setActiveSection('menu-management')}
+          />
+        )}
+
         {activeSection === 'dashboard' && (
           <DashboardView
             orders={orders}
+            products={products}
+            expenses={expenses}
             cylinderStock={cylinderStock}
             currencySymbol={settings.currencySymbol}
             onGoToPOS={() => {
@@ -1058,12 +1329,15 @@ export default function App() {
               setOrdersTab('catalog');
             }}
             onGoToStock={() => setActiveSection('inventory')}
+            onGoToExpenses={() => setActiveSection('expenses')}
           />
         )}
 
         {activeSection === 'reports' && (
           <SalesReportsView
             orders={orders}
+            products={products}
+            expenses={expenses}
             currencySymbol={settings.currencySymbol}
           />
         )}
@@ -1078,6 +1352,7 @@ export default function App() {
               )
             }
             onUpdatePrice={handleUpdateProductPrice}
+            onUpdateCostPrice={handleUpdateProductCostPrice}
           />
         )}
 
@@ -1203,7 +1478,7 @@ export default function App() {
         onCreate={handleCreateDeliveryOrder}
       />
 
-      <Toast toast={toast} onDismiss={() => setToast(null)} />
+      {toasterElement}
     </div>
   );
 }
