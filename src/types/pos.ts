@@ -22,6 +22,7 @@ export type NavSection =
   | 'deliveries'
   | 'reconciliation'
   | 'reports'
+  | 'expenses'
   | 'suppliers'
   | 'menu-management'
   | 'shift-log'
@@ -41,6 +42,7 @@ export interface ProductItem {
   category: Exclude<ProductCategory, 'Todos'>;
   cylinderColor?: CylinderColor;
   saleMode?: SaleMode;
+  costPrice: number;
   price: number;
   unit: string;
   image: string;
@@ -57,6 +59,7 @@ export interface CartItem {
   image: string;
   cylinderColor?: CylinderColor;
   saleMode?: SaleMode;
+  unitCost?: number;
   unitPrice: number;
   quantity: number;
   addOns: AddOnOption[];
@@ -96,7 +99,9 @@ export interface CylinderStock {
   label: string;
   image: string;
   weightKg: number;
+  refillCost: number;
   refillPrice: number;
+  newCost: number;
   newPrice: number;
   full: number;
   empty: number;
@@ -168,5 +173,25 @@ export interface SupplierRecord {
   active: boolean;
   lastDelivery?: string;
   notes?: string;
+}
+
+export type ExpenseCategory =
+  | 'Combustível'
+  | 'Compra de Gás'
+  | 'Salários'
+  | 'Renda'
+  | 'Transporte'
+  | 'Manutenção'
+  | 'Outros';
+
+export interface ExpenseRecord {
+  id: string;
+  dateLabel: string;
+  createdAt: string;
+  category: ExpenseCategory;
+  description: string;
+  amount: number;
+  paymentMethod: PaymentMethod;
+  operator: string;
 }
 

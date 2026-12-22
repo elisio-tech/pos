@@ -5,10 +5,12 @@ import {
   Flame,
   HelpCircle,
   LayoutDashboard,
+  LogOut,
   Moon,
   Package,
   PanelLeft,
   PanelLeftOpen,
+  Receipt,
   Settings,
   ShoppingCart,
   Sun,
@@ -34,6 +36,7 @@ interface SidebarProps {
   activeOrdersCount: number;
   lowStockCount: number;
   settings: StoreSettings;
+  onLogout: () => void;
 }
 
 interface NavItemConfig {
@@ -53,6 +56,7 @@ const MAIN_NAV: NavItemConfig[] = [
 ];
 
 const OPERATIONS_NAV: NavItemConfig[] = [
+  { id: 'expenses', label: 'Despesas e Lucro', icon: Receipt },
   { id: 'suppliers', label: 'Fornecedores', icon: Building2 },
   { id: 'menu-management', label: 'Preços e Catálogo', icon: Tag },
   { id: 'shift-log', label: 'Turno e Caixa', icon: Wallet },
@@ -81,6 +85,7 @@ export function Sidebar({
   activeOrdersCount,
   lowStockCount,
   settings,
+  onLogout,
 }: SidebarProps) {
   const renderNavItem = (item: NavItemConfig) => {
     const Icon = item.icon;
@@ -284,16 +289,38 @@ export function Sidebar({
             className="w-9 h-9 rounded-lg object-cover shrink-0 border border-black/5 dark:border-white/10"
           />
           {!collapsed && (
-            <div className="min-w-0 flex-1">
-              <p className="text-[13px] font-semibold text-[#171717] dark:text-white truncate leading-tight">
-                {settings.managerName}
-              </p>
-              <p className="text-[11.5px] text-[#737373] dark:text-[#8E8E95] truncate leading-tight mt-0.5">
-                {settings.managerEmail}
-              </p>
-            </div>
+            <>
+              <div className="min-w-0 flex-1">
+                <p className="text-[13px] font-semibold text-[#171717] dark:text-white truncate leading-tight">
+                  {settings.managerName}
+                </p>
+                <p className="text-[11.5px] text-[#737373] dark:text-[#8E8E95] truncate leading-tight mt-0.5">
+                  {settings.managerEmail}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onLogout}
+                title="Terminar sessão"
+                aria-label="Terminar sessão"
+                className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-[#737373] dark:text-[#8E8E95] hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors shrink-0 cursor-pointer"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            </>
           )}
         </div>
+        {collapsed && (
+          <button
+            type="button"
+            onClick={onLogout}
+            title="Terminar sessão"
+            aria-label="Terminar sessão"
+            className="w-full flex items-center justify-center py-2 rounded-lg text-[#737373] dark:text-[#8E8E95] hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors cursor-pointer"
+          >
+            <LogOut className="w-4 h-4" />
+          </button>
+        )}
       </div>
     </div>
   );

@@ -12,6 +12,7 @@ import type {
   CashLogEntry,
   CylinderColor,
   CylinderStock,
+  ExpenseRecord,
   OrderRecord,
   ProductItem,
   PromoCode,
@@ -19,6 +20,7 @@ import type {
 } from '../types/pos';
 import { CYLINDER_META } from '../data/seedData';
 import {
+  computeFinancials,
   downloadCsv,
   formatMoney,
   formatRelativeTime,
@@ -29,23 +31,29 @@ import { SafeImage } from './SafeImage';
 
 export function DashboardView({
   orders,
+  products,
+  expenses,
   cylinderStock,
   currencySymbol,
   onGoToPOS,
   onGoToStock,
+  onGoToExpenses,
 }: {
   orders: OrderRecord[];
+  products: ProductItem[];
+  expenses: ExpenseRecord[];
   cylinderStock: CylinderStock[];
   currencySymbol: string;
   onGoToPOS: () => void;
   onGoToStock: () => void;
+  onGoToExpenses: () => void;
 }) {
-  const totalRevenue = orders.reduce((s, o) => s + o.grandTotal, 0);
+  const fin = useMemo(
+    () => computeFinancials(orders, products, expenses),
+    [orders, products, expenses]
+  );
   const totalFull = cylinderStock.reduce((s, c) => s + c.full, 0);
   const totalEmpty = cylinderStock.reduce((s, c) => s + c.empty, 0);
-  const pendingDeliveries = orders.filter(
-    (o) => o.orderType === 'Entrega' && o.status !== 'Pago' && o.status !== 'Entregue'
-  ).length;
 
   const salesByColor = useMemo(() => {
     const res: Record<CylinderColor, { qty: number; rev: number }> = {
@@ -72,10 +80,17 @@ export function DashboardView({
             Painel
           </h1>
           <p className="text-[13px] text-[#737373] dark:text-[#A1A1AA] mt-0.5">
-            Resumo diário da agência de gás — Laranja, Azul e Verde.
+            Resumo diário da agência de gás — vendas, lucro, despesas e stock.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={onGoToExpenses}
+            className="h-9 px-3.5 rounded-lg border border-[#E0E0E0] dark:border-[#34373F] bg-white dark:bg-[#23252B] text-[13px] font-semibold text-[#171717] dark:text-white hover:bg-[#F5F5F5] dark:hover:bg-[#2D3038] transition-colors cursor-pointer"
+          >
+            Despesas e Lucro
+          </button>
           <button
             type="button"
             onClick={onGoToStock}
@@ -96,10 +111,33 @@ export function DashboardView({
 
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {[
-          { label: 'Faturamento Hoje', value: formatMoney(totalRevenue, currencySymbol), note: `${orders.length} pedidos registados` },
-          { label: 'Botijas Cheias', value: String(totalFull), note: 'Disponíveis para venda' },
-          { label: 'Botijas Vazias', value: String(totalEmpty), note: 'Para envio à recarga' },
-          { label: 'Entregas Ativas', value: String(pendingDeliveries), note: 'Pendentes ou em rota' },
+          {
+            label: 'Faturamento Hoje',
+            value: formatMoney(fin.totalRevenue, currencySymbol),
+            note: `${orders.length} pedidos · Custo ${formatMoney(fin.totalCost, currencySymbol)}`,
+            tone: 'text-[#171717] dark:text-white',
+          },
+          {
+            label: 'Lucro Líquido',
+            value: formatMoney(fin.netProfit, currencySymbol),
+            note: `Bruto ${formatMoney(fin.grossProfit, currencySymbol)} (${fin.grossMarginPct.toFixed(1)}%)`,
+            tone:
+              fin.netProfit >= 0
+                ? 'text-emerald-600 dark:text-emerald-400'
+                : 'text-rose-600 dark:text-rose-400',
+          },
+          {
+            label: 'Despesas',
+            value: `-${formatMoney(fin.totalExpenses, currencySymbol)}`,
+            note: `${expenses.length} lançamento(s)`,
+            tone: 'text-rose-600 dark:text-rose-400',
+          },
+          {
+            label: 'Botijas em Stock',
+            value: `${totalFull} cheias`,
+            note: `${totalEmpty} vazias para recarga`,
+            tone: 'text-[#171717] dark:text-white',
+          },
         ].map((kpi) => (
           <div
             key={kpi.label}
@@ -108,10 +146,10 @@ export function DashboardView({
             <p className="text-[12.5px] font-medium text-[#737373] dark:text-[#A1A1AA]">
               {kpi.label}
             </p>
-            <p className="text-[24px] font-bold tabular-nums text-[#171717] dark:text-white mt-1 tracking-[-0.02em]">
+            <p className={`text-[23px] font-bold tabular-nums mt-1 tracking-[-0.02em] ${kpi.tone}`}>
               {kpi.value}
             </p>
-            <p className="text-[11.5px] text-[#8C8C8C] mt-1">{kpi.note}</p>
+            <p className="text-[11.5px] text-[#8C8C8C] mt-1 tabular-nums">{kpi.note}</p>
           </div>
         ))}
       </div>
@@ -122,6 +160,7 @@ export function DashboardView({
           const meta = CYLINDER_META[cyl.color];
           const sold = salesByColor[cyl.color];
           const isLow = cyl.full <= cyl.minFull;
+          const unitProfit = cyl.refillPrice - cyl.refillCost;
           return (
             <div
               key={cyl.color}
@@ -146,10 +185,14 @@ export function DashboardView({
                   </span>
                 </div>
                 <p className="text-[12.5px] text-[#525252] dark:text-[#D4D4D8] tabular-nums mt-0.5">
-                  {cyl.full} cheias · {cyl.empty} vazias
+                  {cyl.full} cheias · {cyl.empty} vazias · {sold.qty} vend.
                 </p>
                 <p className="text-[11.5px] text-[#737373] dark:text-[#9CA3AF] tabular-nums mt-1">
-                  Recarga: <strong style={{ color: meta.swatch }}>{formatMoney(cyl.refillPrice, currencySymbol)}</strong> · {sold.qty} vendidas
+                  Compra {formatMoney(cyl.refillCost, currencySymbol)} · Venda{' '}
+                  <strong style={{ color: meta.swatch }}>{formatMoney(cyl.refillPrice, currencySymbol)}</strong>
+                </p>
+                <p className="text-[11.5px] font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums mt-0.5">
+                  Lucro/recarga: +{formatMoney(unitProfit, currencySymbol)}
                 </p>
               </div>
             </div>
@@ -211,17 +254,29 @@ export function DashboardView({
 
 export function SalesReportsView({
   orders,
+  products,
+  expenses,
   currencySymbol,
 }: {
   orders: OrderRecord[];
+  products: ProductItem[];
+  expenses: ExpenseRecord[];
   currencySymbol: string;
 }) {
+  const fin = useMemo(
+    () => computeFinancials(orders, products, expenses),
+    [orders, products, expenses]
+  );
+
   const byType = useMemo(() => {
-    const map: Record<string, { label: string; qty: number; revenue: number }> = {
-      'Botija Laranja': { label: 'Botija Laranja (mais barata)', qty: 0, revenue: 0 },
-      'Botija Azul': { label: 'Botija Azul', qty: 0, revenue: 0 },
-      'Botija Verde': { label: 'Botija Verde', qty: 0, revenue: 0 },
-      'Acessórios': { label: 'Acessórios & Serviços', qty: 0, revenue: 0 },
+    const costMap: Record<string, number> = {};
+    for (const p of products) costMap[p.id] = p.costPrice ?? 0;
+
+    const map: Record<string, { label: string; qty: number; revenue: number; cost: number }> = {
+      'Botija Laranja': { label: 'Botija Laranja (mais barata)', qty: 0, revenue: 0, cost: 0 },
+      'Botija Azul': { label: 'Botija Azul', qty: 0, revenue: 0, cost: 0 },
+      'Botija Verde': { label: 'Botija Verde', qty: 0, revenue: 0, cost: 0 },
+      'Acessórios': { label: 'Acessórios & Serviços', qty: 0, revenue: 0, cost: 0 },
     };
     for (const o of orders) {
       for (const item of o.items) {
@@ -233,36 +288,44 @@ export function SalesReportsView({
               : item.cylinderColor === 'verde'
                 ? 'Botija Verde'
                 : 'Acessórios';
+        const unitCost = item.unitCost ?? costMap[item.productId] ?? 0;
         map[key].qty += item.quantity;
         map[key].revenue += item.unitPrice * item.quantity;
+        map[key].cost += unitCost * item.quantity;
         for (const a of item.addOns) {
           map['Acessórios'].revenue += a.price * item.quantity;
         }
       }
     }
     return Object.values(map);
-  }, [orders]);
-
-  const totalRevenue = orders.reduce((s, o) => s + o.grandTotal, 0);
-  const totalDeliveryFees = orders.reduce((s, o) => s + o.deliveryFee, 0);
-  const totalDiscount = orders.reduce((s, o) => s + o.discount, 0);
+  }, [orders, products]);
 
   const handleExport = () => {
+    const costMap: Record<string, number> = {};
+    for (const p of products) costMap[p.id] = p.costPrice ?? 0;
+
     const rows = [
-      ['Pedido', 'Cliente', 'Atendimento', 'Pagamento', 'Estado', 'Subtotal', 'Entrega', 'Desconto', 'Total'],
-      ...orders.map((o) => [
-        o.orderNumber,
-        o.customerName || 'Avulso',
-        o.orderType,
-        o.paymentMethod,
-        o.status,
-        o.subtotal.toFixed(2),
-        o.deliveryFee.toFixed(2),
-        o.discount.toFixed(2),
-        o.grandTotal.toFixed(2),
-      ]),
+      ['Pedido', 'Cliente', 'Atendimento', 'Pagamento', 'Estado', 'Receita', 'Custo Compra', 'Lucro Bruto', 'Desconto', 'Entrega'],
+      ...orders.map((o) => {
+        const cost = o.items.reduce(
+          (s, item) => s + (item.unitCost ?? costMap[item.productId] ?? 0) * item.quantity,
+          0
+        );
+        return [
+          o.orderNumber,
+          o.customerName || 'Avulso',
+          o.orderType,
+          o.paymentMethod,
+          o.status,
+          o.grandTotal.toFixed(2),
+          cost.toFixed(2),
+          (o.grandTotal - cost).toFixed(2),
+          o.discount.toFixed(2),
+          o.deliveryFee.toFixed(2),
+        ];
+      }),
     ];
-    downloadCsv('sweetgas-relatorio-vendas.csv', rows);
+    downloadCsv('sweetgas-relatorio-vendas-lucro.csv', rows);
   };
 
   return (
@@ -270,10 +333,10 @@ export function SalesReportsView({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-[22px] font-bold tracking-[-0.02em] text-[#171717] dark:text-white">
-            Relatórios de Vendas
+            Relatórios de Vendas e Lucro
           </h1>
           <p className="text-[13px] text-[#737373] dark:text-[#A1A1AA] mt-0.5">
-            Faturamento por cor de botija, taxas de entrega e descontos aplicados.
+            Faturamento, custo de compra, lucro bruto, despesas e resultado líquido.
           </p>
         </div>
         <button
@@ -286,23 +349,47 @@ export function SalesReportsView({
         </button>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="rounded-xl border border-[#EAEAEA] dark:border-[#2E3139] bg-white dark:bg-[#212328] p-4">
-          <p className="text-[12.5px] text-[#737373]">Receita Bruta</p>
-          <p className="text-[24px] font-bold tabular-nums text-[#171717] dark:text-white mt-1">
-            {formatMoney(totalRevenue, currencySymbol)}
+          <p className="text-[12.5px] text-[#737373]">Receita Total</p>
+          <p className="text-[23px] font-bold tabular-nums text-[#171717] dark:text-white mt-1">
+            {formatMoney(fin.totalRevenue, currencySymbol)}
+          </p>
+          <p className="text-[11.5px] text-[#8C8C8C] mt-1 tabular-nums">
+            Entregas: {formatMoney(fin.deliveryFees, currencySymbol)} · Desc.: -{formatMoney(fin.totalDiscount, currencySymbol)}
           </p>
         </div>
         <div className="rounded-xl border border-[#EAEAEA] dark:border-[#2E3139] bg-white dark:bg-[#212328] p-4">
-          <p className="text-[12.5px] text-[#737373]">Taxas de Entrega</p>
-          <p className="text-[24px] font-bold tabular-nums text-[#171717] dark:text-white mt-1">
-            {formatMoney(totalDeliveryFees, currencySymbol)}
+          <p className="text-[12.5px] text-[#737373]">Custo de Compra</p>
+          <p className="text-[23px] font-bold tabular-nums text-[#171717] dark:text-white mt-1">
+            {formatMoney(fin.totalCost, currencySymbol)}
+          </p>
+          <p className="text-[11.5px] text-[#8C8C8C] mt-1 tabular-nums">
+            Lucro bruto: {formatMoney(fin.grossProfit, currencySymbol)}
           </p>
         </div>
         <div className="rounded-xl border border-[#EAEAEA] dark:border-[#2E3139] bg-white dark:bg-[#212328] p-4">
-          <p className="text-[12.5px] text-[#737373]">Descontos em Cupons</p>
-          <p className="text-[24px] font-bold tabular-nums text-emerald-600 dark:text-emerald-400 mt-1">
-            -{formatMoney(totalDiscount, currencySymbol)}
+          <p className="text-[12.5px] text-[#737373]">Despesas</p>
+          <p className="text-[23px] font-bold tabular-nums text-rose-600 dark:text-rose-400 mt-1">
+            -{formatMoney(fin.totalExpenses, currencySymbol)}
+          </p>
+          <p className="text-[11.5px] text-[#8C8C8C] mt-1 tabular-nums">
+            {expenses.length} lançamento(s)
+          </p>
+        </div>
+        <div className="rounded-xl border border-[#EAEAEA] dark:border-[#2E3139] bg-white dark:bg-[#212328] p-4">
+          <p className="text-[12.5px] text-[#737373]">Lucro Líquido</p>
+          <p
+            className={`text-[23px] font-bold tabular-nums mt-1 ${
+              fin.netProfit >= 0
+                ? 'text-emerald-600 dark:text-emerald-400'
+                : 'text-rose-600 dark:text-rose-400'
+            }`}
+          >
+            {formatMoney(fin.netProfit, currencySymbol)}
+          </p>
+          <p className="text-[11.5px] text-[#8C8C8C] mt-1 tabular-nums">
+            Margem bruta: {fin.grossMarginPct.toFixed(1)}%
           </p>
         </div>
       </div>
@@ -310,7 +397,7 @@ export function SalesReportsView({
       <div className="rounded-xl border border-[#EAEAEA] dark:border-[#2E3139] bg-white dark:bg-[#212328] overflow-hidden">
         <div className="px-5 py-4 border-b border-[#EFEFEF] dark:border-[#2C2E35]">
           <h2 className="text-[15px] font-bold text-[#171717] dark:text-white">
-            Vendas por Tipo de Botija
+            Vendas e Lucro por Tipo de Botija
           </h2>
         </div>
         <div className="overflow-x-auto">
@@ -319,23 +406,39 @@ export function SalesReportsView({
               <tr className="border-b border-[#EFEFEF] dark:border-[#2C2E35] text-[12px] text-[#737373]">
                 <th className="py-2.5 px-5 font-medium">Produto</th>
                 <th className="py-2.5 px-4 font-medium text-right">Unidades</th>
-                <th className="py-2.5 px-5 font-medium text-right">Receita</th>
+                <th className="py-2.5 px-4 font-medium text-right">Receita</th>
+                <th className="py-2.5 px-4 font-medium text-right">Custo</th>
+                <th className="py-2.5 px-4 font-medium text-right">Lucro</th>
+                <th className="py-2.5 px-5 font-medium text-right">Margem</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#F3F3F3] dark:divide-[#2A2C33]">
-              {byType.map((row) => (
-                <tr key={row.label}>
-                  <td className="py-3 px-5 font-medium text-[#171717] dark:text-white">
-                    {row.label}
-                  </td>
-                  <td className="py-3 px-4 text-right tabular-nums text-[#595959] dark:text-[#A1A1AA]">
-                    {row.qty}
-                  </td>
-                  <td className="py-3 px-5 text-right tabular-nums font-semibold text-[#171717] dark:text-white">
-                    {formatMoney(row.revenue, currencySymbol)}
-                  </td>
-                </tr>
-              ))}
+              {byType.map((row) => {
+                const profit = row.revenue - row.cost;
+                const margin = row.revenue > 0 ? (profit / row.revenue) * 100 : 0;
+                return (
+                  <tr key={row.label}>
+                    <td className="py-3 px-5 font-medium text-[#171717] dark:text-white">
+                      {row.label}
+                    </td>
+                    <td className="py-3 px-4 text-right tabular-nums text-[#595959] dark:text-[#A1A1AA]">
+                      {row.qty}
+                    </td>
+                    <td className="py-3 px-4 text-right tabular-nums font-medium text-[#171717] dark:text-white">
+                      {formatMoney(row.revenue, currencySymbol)}
+                    </td>
+                    <td className="py-3 px-4 text-right tabular-nums text-[#737373] dark:text-[#A1A1AA]">
+                      {formatMoney(row.cost, currencySymbol)}
+                    </td>
+                    <td className="py-3 px-4 text-right tabular-nums font-semibold text-emerald-600 dark:text-emerald-400">
+                      {formatMoney(profit, currencySymbol)}
+                    </td>
+                    <td className="py-3 px-5 text-right tabular-nums text-[#595959] dark:text-[#A1A1AA]">
+                      {row.revenue > 0 ? `${margin.toFixed(1)}%` : '—'}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -351,11 +454,13 @@ export function MenuManagementView({
   currencySymbol,
   onToggleAvailability,
   onUpdatePrice,
+  onUpdateCostPrice,
 }: {
   products: ProductItem[];
   currencySymbol: string;
   onToggleAvailability: (id: string) => void;
   onUpdatePrice: (id: string, price: number) => void;
+  onUpdateCostPrice: (id: string, costPrice: number) => void;
 }) {
   const [query, setQuery] = useState('');
   const filtered = products.filter(
@@ -371,7 +476,7 @@ export function MenuManagementView({
           Preços e Catálogo
         </h1>
         <p className="text-[13px] text-[#737373] dark:text-[#A1A1AA] mt-0.5">
-          Ajuste preços de recarga, botija nova ou pause produtos em tempo real.
+          Defina o preço de compra e o preço de venda para calcular o lucro automático de cada botija.
         </p>
       </div>
 
@@ -393,57 +498,96 @@ export function MenuManagementView({
               <tr className="border-b border-[#EFEFEF] dark:border-[#2C2E35] text-[12px] text-[#737373]">
                 <th className="py-2.5 px-5 font-medium">Produto</th>
                 <th className="py-2.5 px-4 font-medium">Modalidade</th>
-                <th className="py-2.5 px-4 font-medium text-right">Preço ({currencySymbol})</th>
+                <th className="py-2.5 px-4 font-medium text-right whitespace-nowrap">
+                  Compra ({currencySymbol})
+                </th>
+                <th className="py-2.5 px-4 font-medium text-right whitespace-nowrap">
+                  Venda ({currencySymbol})
+                </th>
+                <th className="py-2.5 px-4 font-medium text-right whitespace-nowrap">
+                  Lucro Unit.
+                </th>
                 <th className="py-2.5 px-5 font-medium text-right">Estado</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#F3F3F3] dark:divide-[#2A2C33]">
-              {filtered.map((item) => (
-                <tr key={item.id} className="hover:bg-[#FAFAFA] dark:hover:bg-[#26282F]">
-                  <td className="py-2.5 px-5">
-                    <div className="flex items-center gap-3">
-                      <SafeImage
-                        src={item.image}
-                        alt={item.name}
-                        className="w-9 h-9 rounded-lg object-cover shrink-0 bg-[#EAECEF]"
+              {filtered.map((item) => {
+                const unitProfit = item.price - (item.costPrice ?? 0);
+                const marginPct = item.price > 0 ? (unitProfit / item.price) * 100 : 0;
+                return (
+                  <tr key={item.id} className="hover:bg-[#FAFAFA] dark:hover:bg-[#26282F]">
+                    <td className="py-2.5 px-5">
+                      <div className="flex items-center gap-3">
+                        <SafeImage
+                          src={item.image}
+                          alt={item.name}
+                          className="w-9 h-9 rounded-lg object-cover shrink-0 bg-[#EAECEF]"
+                        />
+                        <span className="font-semibold text-[#171717] dark:text-white">
+                          {item.name}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="py-2.5 px-4 text-[#666666] dark:text-[#A1A1AA] whitespace-nowrap">
+                      {item.saleMode || item.category}
+                    </td>
+                    <td className="py-2.5 px-4 text-right">
+                      <input
+                        type="number"
+                        step="50"
+                        min="0"
+                        aria-label={`Preço de compra de ${item.name}`}
+                        value={item.costPrice ?? 0}
+                        onChange={(e) => {
+                          const val = parseFloat(e.target.value);
+                          if (Number.isFinite(val) && val >= 0) onUpdateCostPrice(item.id, val);
+                        }}
+                        className="w-26 h-8 px-2 text-right rounded-md border border-[#E5E5E5] dark:border-[#34373F] bg-white dark:bg-[#25272E] tabular-nums text-[13px]"
                       />
-                      <span className="font-semibold text-[#171717] dark:text-white">
-                        {item.name}
-                      </span>
-                    </div>
-                  </td>
-                  <td className="py-2.5 px-4 text-[#666666] dark:text-[#A1A1AA]">
-                    {item.saleMode || item.category}
-                  </td>
-                  <td className="py-2.5 px-4 text-right">
-                    <input
-                      type="number"
-                      step="100"
-                      min="100"
-                      aria-label={`Preço de ${item.name}`}
-                      value={item.price}
-                      onChange={(e) => {
-                        const val = parseFloat(e.target.value);
-                        if (Number.isFinite(val) && val > 0) onUpdatePrice(item.id, val);
-                      }}
-                      className="w-28 h-8 px-2 text-right rounded-md border border-[#E5E5E5] dark:border-[#34373F] bg-white dark:bg-[#25272E] tabular-nums text-[13px]"
-                    />
-                  </td>
-                  <td className="py-2.5 px-5 text-right">
-                    <button
-                      type="button"
-                      onClick={() => onToggleAvailability(item.id)}
-                      className={`h-8 px-3 rounded-lg text-[12px] font-semibold transition-colors cursor-pointer ${
-                        item.available
-                          ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-100'
-                          : 'bg-[#FEECEB] dark:bg-red-500/15 text-[#C6382E] dark:text-red-400 hover:bg-[#FCDAD8]'
-                      }`}
-                    >
-                      {item.available ? 'Ativo' : 'Pausado'}
-                    </button>
-                  </td>
-                </tr>
-              ))}
+                    </td>
+                    <td className="py-2.5 px-4 text-right">
+                      <input
+                        type="number"
+                        step="50"
+                        min="100"
+                        aria-label={`Preço de venda de ${item.name}`}
+                        value={item.price}
+                        onChange={(e) => {
+                          const val = parseFloat(e.target.value);
+                          if (Number.isFinite(val) && val > 0) onUpdatePrice(item.id, val);
+                        }}
+                        className="w-26 h-8 px-2 text-right rounded-md border border-[#E5E5E5] dark:border-[#34373F] bg-white dark:bg-[#25272E] tabular-nums font-semibold text-[13px]"
+                      />
+                    </td>
+                    <td className="py-2.5 px-4 text-right whitespace-nowrap tabular-nums">
+                      <p
+                        className={`font-semibold ${
+                          unitProfit >= 0
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-rose-600 dark:text-rose-400'
+                        }`}
+                      >
+                        {unitProfit > 0 ? '+' : ''}
+                        {formatMoney(unitProfit, currencySymbol)}
+                      </p>
+                      <p className="text-[11px] text-[#8C8C8C]">{marginPct.toFixed(1)}%</p>
+                    </td>
+                    <td className="py-2.5 px-5 text-right">
+                      <button
+                        type="button"
+                        onClick={() => onToggleAvailability(item.id)}
+                        className={`h-8 px-3 rounded-lg text-[12px] font-semibold transition-colors cursor-pointer ${
+                          item.available
+                            ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-100'
+                            : 'bg-[#FEECEB] dark:bg-red-500/15 text-[#C6382E] dark:text-red-400 hover:bg-[#FCDAD8]'
+                        }`}
+                      >
+                        {item.available ? 'Ativo' : 'Pausado'}
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -486,11 +630,13 @@ export function ShiftCashLogView({
             Turno e Caixa
           </h1>
           <p className="text-[13px] text-[#737373] dark:text-[#A1A1AA] mt-0.5">
-            Saldo esperado em Kwanzas e movimentações do turno.
+            Registo de abertura, entradas em dinheiro e sangrias do turno.
           </p>
         </div>
-        <div className="rounded-xl border border-[#EAEAEA] dark:border-[#2E3139] bg-white dark:bg-[#212328] px-4 py-2 text-right">
-          <p className="text-[11px] text-[#737373]">Saldo Esperado em Caixa</p>
+        <div className="rounded-xl border border-[#EAEAEA] dark:border-[#2E3139] bg-white dark:bg-[#212328] px-4 py-2.5 text-right">
+          <p className="text-[11.5px] font-medium text-[#737373] dark:text-[#A1A1AA]">
+            Saldo Esperado em Caixa
+          </p>
           <p className="text-[20px] font-bold tabular-nums text-[#171717] dark:text-white">
             {formatMoney(balance, currencySymbol)}
           </p>
@@ -599,8 +745,12 @@ export function CustomersView({
   currencySymbol: string;
 }) {
   const [query, setQuery] = useState('');
+
   const customers = useMemo(() => {
-    const map: Record<string, { name: string; visits: number; spent: number; lastOrder: string; phone?: string }> = {};
+    const map: Record<
+      string,
+      { name: string; visits: number; spent: number; lastOrder: string; phone?: string }
+    > = {};
     for (const o of orders) {
       const name = o.customerName?.trim() || 'Cliente avulso';
       const entry = map[name] || {
@@ -630,7 +780,7 @@ export function CustomersView({
           Clientes
         </h1>
         <p className="text-[13px] text-[#737373] dark:text-[#A1A1AA] mt-0.5">
-          Residências e empresas atendidas pela agência.
+          Histórico de clientes atendidos e total gasto na agência.
         </p>
       </div>
 
